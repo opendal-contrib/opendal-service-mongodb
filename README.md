@@ -45,20 +45,26 @@ The script starts the selected Compose variant on a free loopback port with a
 unique project name, waits for its MongoDB health check, and removes only its
 own containers, network, and volumes on exit. It exports all test settings
 explicitly and does not read `.env`. See [`.env.example`](./.env.example) for
-the sample variables matching the Compose fixtures. To target an existing
-MongoDB server instead, export those variables in your shell and run the
-ignored tests directly:
+the sample variables matching the Compose fixtures.
+
+Prefer the Compose script and run live tests only against disposable resources.
+To target another disposable MongoDB deployment, export the `.env.example`
+variables in your shell and run the ignored tests directly:
 
 ```shell
 cargo test -p opendal-service-mongodb --test mongodb -- --ignored
 cargo test -p opendal-service-gridfs --test gridfs -- --ignored
 ```
 
-The live tests create unique disposable databases derived from the configured
-names, including GridFS collections and indexes, and drop them when finished.
-Run them only against a disposable MongoDB server such as the local Compose
-fixture, or with credentials that can create and drop those databases; do not
-point them at a shared database.
+The direct commands require create/drop permissions, and their tests attempt to
+drop their own test databases but can leave them behind on early failure or
+interrupted cleanup. The MongoDB command runs its environment-configuration
+test, which derives a unique `<database>_test_*` database from
+`OPENDAL_MONGODB_DATABASE`. The GridFS command runs five tests: the four older
+tests use separate `opendal_gridfs_*` databases independent of
+`OPENDAL_GRIDFS_DATABASE` and the upload-failure test also needs `collMod`
+privilege; the environment-configuration test derives a unique
+`<database>_test_*` database from `OPENDAL_GRIDFS_DATABASE`.
 
 ## License
 
