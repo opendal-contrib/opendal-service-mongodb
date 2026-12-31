@@ -64,3 +64,24 @@ jobs:
         env:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --workspace --no-deps
+
+  behavior:
+    name: Live Tests (${{ matrix.service }}, ${{ matrix.auth }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [mongodb, gridfs]
+        auth: [no-auth, basic-auth]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run ${{ matrix.service }} live tests (${{ matrix.auth }})
+        run: ./fixtures/mongodb/run-tests.sh ${{ matrix.service }} ${{ matrix.auth }}
