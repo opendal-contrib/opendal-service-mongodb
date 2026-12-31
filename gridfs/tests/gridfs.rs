@@ -29,9 +29,35 @@ use opendal_core::Operator;
 use opendal_core::Result;
 use opendal_service_gridfs::Gridfs;
 
+fn env_or(name: &str, default: &str) -> String {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty() && value != "__OPENDAL_TEST_UNSET__")
+        .unwrap_or_else(|| default.to_string())
+}
+
 fn connection_string() -> String {
-    std::env::var("OPENDAL_GRIDFS_CONNECTION_STRING")
-        .unwrap_or_else(|_| "mongodb://127.0.0.1:27017".to_string())
+    env_or(
+        "OPENDAL_GRIDFS_CONNECTION_STRING",
+        "mongodb://127.0.0.1:27017",
+    )
+}
+
+fn gridfs_env_config() -> Vec<(String, String)> {
+    let defaults = [
+        ("connection_string", "mongodb://127.0.0.1:27017"),
+        ("database", "opendal"),
+        ("bucket", "fs"),
+        ("chunk_size", "261120"),
+        ("root", "/"),
+    ];
+    defaults
+        .into_iter()
+        .map(|(key, default)| {
+            let env_name = format!("OPENDAL_GRIDFS_{}", key.to_ascii_uppercase());
+            (key.to_string(), env_or(&env_name, default))
+        })
+        .collect()
 }
 
 async fn upload_revision(bucket: &mongodb::gridfs::GridFsBucket, filename: &str, data: &[u8]) {
@@ -370,6 +396,88 @@ async fn test_live_stat_reports_directory_marker() -> Result<()> {
         );
 
         let _ = db.drop().await;
+        Ok(())
+    })
+    .await
+    .expect("test timed out")
+}
+
+#[tokio::test]
+#[ignore = "requires a running MongoDB server (OPENDAL_GRIDFS_CONNECTION_STRING)"]
+async fn test_live_env_configuration_roundtrip() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let config = gridfs_env_config();
+        let get = |key: &str| {
+            config
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.clone())
+                .unwrap()
+        };
+        let conn = get("connection_string");
+        let database = get("database");
+        let bucket_name = get("bucket");
+        let chunk_size: u32 = get("chunk_size").parse().unwrap();
+        let root = get("root");
+
+        let op = Operator::from_iter::<Gridfs>(config)?;
+        let expected_root = if root == "/" {
+            "/".to_string()
+        } else {
+            format!("/{}/", root.trim_matches('/'))
+        };
+        assert_eq!(op.info().root(), expected_root);
+        assert_eq!(op.info().name(), format!("{database}/{bucket_name}"));
+
+        let path = format!("env-config-{}.txt", ObjectId::new().to_hex());
+        let payload = b"gridfs-env-config-roundtrip-payload";
+        op.write(&path, payload.as_slice()).await?;
+        let meta = op.stat(&path).await?;
+        assert_eq!(meta.mode(), EntryMode::FILE);
+        assert_eq!(meta.content_length(), payload.len() as u64);
+        assert_eq!(
+            op.read(&path).await?.to_bytes().as_ref(),
+            payload.as_slice()
+        );
+
+        let client = mongodb::Client::with_uri_str(&conn).await.unwrap();
+        let db = client.database(&database);
+        let bucket = db.gridfs_bucket(
+            GridFsBucketOptions::builder()
+                .bucket_name(Some(bucket_name.clone()))
+                .build(),
+        );
+        let expected_filename = format!("{}{}", &expected_root[1..], path);
+        let file = bucket
+            .find_one(doc! { "filename": &expected_filename })
+            .await
+            .unwrap()
+            .expect("operator write must store GridFS data under the configured root");
+        assert_eq!(file.chunk_size_bytes, chunk_size);
+        assert_eq!(file.length, payload.len() as u64);
+        let file_id = file.id.clone();
+
+        op.delete(&path).await?;
+        assert_eq!(
+            op.stat(&path).await.unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+        let files = db.collection::<Document>(&format!("{bucket_name}.files"));
+        let chunks = db.collection::<Document>(&format!("{bucket_name}.chunks"));
+        assert_eq!(
+            files
+                .count_documents(doc! { "filename": &expected_filename })
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            chunks
+                .count_documents(doc! { "files_id": &file_id })
+                .await
+                .unwrap(),
+            0
+        );
         Ok(())
     })
     .await
