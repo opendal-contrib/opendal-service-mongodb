@@ -12,9 +12,9 @@ applications built with Apache OpenDAL™.
 
 ## Compatibility
 
-| Crate version | `opendal-core` version |
-| :--- | :--- |
-| 0.60.0 | 0.60.0 |
+| Crate version | `opendal-core` version | Rust version |
+| :--- | :--- | :--- |
+| 0.60.0 | 0.60.0 | 1.95 |
 
 ## Use with `opendal-core`
 
@@ -43,8 +43,9 @@ fn build_from_uri() -> Result<Operator> {
 `register_mongodb_service(OperatorRegistry::get())` registers the `mongodb` scheme
 for scheme-driven construction through `Operator::from_uri` and
 `Operator::via_iter`. The URI path selects the database, collection, and optional
-root, while the authority supplies the host and optional credentials. Direct
-construction through `Operator::new` does not require registration.
+root, while the authority supplies the host and optional credentials. Special
+characters in credentials and database names must be percent-encoded in the URI.
+Direct construction through `Operator::new` does not require registration.
 
 ## Documentation
 

@@ -20,10 +20,10 @@ MongoDB and GridFS services for Apache OpenDAL™, maintained as community crate
 
 ## Compatibility
 
-| Crate | Released version | `opendal-core` |
-| :--- | :--- | :--- |
-| `opendal-service-mongodb` | 0.60.0 | 0.60.0 |
-| `opendal-service-gridfs` | 0.60.0 | 0.60.0 |
+| Crate | Released version | `opendal-core` | Rust |
+| :--- | :--- | :--- | :--- |
+| `opendal-service-mongodb` | 0.60.0 | 0.60.0 | 1.95 |
+| `opendal-service-gridfs` | 0.60.0 | 0.60.0 | 1.95 |
 
 ## Development
 
