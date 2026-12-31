@@ -1,1 +1,13 @@
-../../../NOTICE
+Apache OpenDAL
+Copyright 2023-2026 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+This repository is an independent community project derived from Apache OpenDAL.
+The MongoDB and GridFS service implementations were originally developed in the
+Apache OpenDAL repository and are maintained here by community contributors
+outside the Apache Software Foundation (ASF). They are not Apache Software
+Foundation releases. The Apache OpenDAL PMC does not maintain, audit, endorse,
+provide user support, or handle security/CVE reports for this project. Apache
+OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.

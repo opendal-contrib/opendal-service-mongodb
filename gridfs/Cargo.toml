@@ -13,7 +13,10 @@
 # limitations under the License.
 
 [package]
-description = "Community-supported GridFS service implementation for Apache OpenDAL"
+description = "Independent community GridFS service implementation for Apache OpenDAL"
+documentation = "https://docs.rs/opendal-service-gridfs"
+keywords = ["opendal", "mongodb", "gridfs", "database", "storage"]
+categories = ["database", "filesystem"]
 name = "opendal-service-gridfs"
 readme = "README.md"
 
