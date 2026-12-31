@@ -52,6 +52,7 @@ impl MongodbBuilder {
     /// ## Options
     ///
     /// - `authMechanism`: Specifies the authentication method to use. Examples include `SCRAM-SHA-1`, `SCRAM-SHA-256`, and `MONGODB-AWS`.
+    /// - ... (any other options you wish to highlight)
     ///
     /// For more information, please refer to [MongoDB Connection String URI Format](https://docs.mongodb.com/manual/reference/connection-string/).
     pub fn connection_string(mut self, v: &str) -> Self {
@@ -269,23 +270,35 @@ impl Service for MongodbBackend {
         }
     }
     fn read(&self, _ctx: &OperationContext, path: &str, args: OpRead) -> Result<Self::Reader> {
-        Ok(oio::StreamReader::new(MongodbReader::new(
-            self.clone(),
-            path,
-            args,
-        )))
+        let output: oio::StreamReader<MongodbReader> = {
+            Ok(oio::StreamReader::new(MongodbReader::new(
+                self.clone(),
+                path,
+                args,
+            )))
+        }?;
+
+        Ok(output)
     }
 
     fn write(&self, _ctx: &OperationContext, path: &str, _: OpWrite) -> Result<Self::Writer> {
-        let p = build_absolute_path(&self.root, path);
-        Ok(MongodbWriter::new(self.core.clone(), p))
+        let output: MongodbWriter = {
+            let p = build_absolute_path(&self.root, path);
+            Ok(MongodbWriter::new(self.core.clone(), p))
+        }?;
+
+        Ok(output)
     }
 
     fn delete(&self, _ctx: &OperationContext) -> Result<Self::Deleter> {
-        Ok(oio::OneShotDeleter::new(MongodbDeleter::new(
-            self.core.clone(),
-            self.root.clone(),
-        )))
+        let output: oio::OneShotDeleter<MongodbDeleter> = {
+            Ok(oio::OneShotDeleter::new(MongodbDeleter::new(
+                self.core.clone(),
+                self.root.clone(),
+            )))
+        }?;
+
+        Ok(output)
     }
 
     fn list(&self, _ctx: &OperationContext, _path: &str, _args: OpList) -> Result<Self::Lister> {

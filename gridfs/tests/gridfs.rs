@@ -15,11 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::future::poll_fn;
-use std::pin::Pin;
 use std::time::Duration;
 
-use futures_io::AsyncWrite;
+use futures::AsyncWriteExt;
 use mongodb::bson::DateTime;
 use mongodb::bson::Document;
 use mongodb::bson::doc;
@@ -36,18 +34,10 @@ fn connection_string() -> String {
         .unwrap_or_else(|_| "mongodb://127.0.0.1:27017".to_string())
 }
 
-async fn upload_revision(bucket: &mongodb::gridfs::GridFsBucket, filename: &str, mut data: &[u8]) {
+async fn upload_revision(bucket: &mongodb::gridfs::GridFsBucket, filename: &str, data: &[u8]) {
     let mut stream = bucket.open_upload_stream(filename).await.unwrap();
-    while !data.is_empty() {
-        let n = poll_fn(|cx| Pin::new(&mut stream).poll_write(cx, data))
-            .await
-            .unwrap();
-        assert_ne!(n, 0);
-        data = &data[n..];
-    }
-    poll_fn(|cx| Pin::new(&mut stream).poll_close(cx))
-        .await
-        .unwrap();
+    stream.write_all(data).await.unwrap();
+    stream.close().await.unwrap();
 }
 
 #[tokio::test]

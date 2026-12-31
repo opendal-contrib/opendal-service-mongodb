@@ -239,23 +239,35 @@ impl Service for GridfsBackend {
         }
     }
     fn read(&self, _ctx: &OperationContext, path: &str, args: OpRead) -> Result<Self::Reader> {
-        Ok(oio::StreamReader::new(GridfsReader::new(
-            self.clone(),
-            path,
-            args,
-        )))
+        let output: oio::StreamReader<GridfsReader> = {
+            Ok(oio::StreamReader::new(GridfsReader::new(
+                self.clone(),
+                path,
+                args,
+            )))
+        }?;
+
+        Ok(output)
     }
 
     fn write(&self, _ctx: &OperationContext, path: &str, _: OpWrite) -> Result<Self::Writer> {
-        let p = build_absolute_path(&self.root, path);
-        Ok(GridfsWriter::new(self.core.clone(), p))
+        let output: GridfsWriter = {
+            let p = build_absolute_path(&self.root, path);
+            Ok(GridfsWriter::new(self.core.clone(), p))
+        }?;
+
+        Ok(output)
     }
 
     fn delete(&self, _ctx: &OperationContext) -> Result<Self::Deleter> {
-        Ok(oio::OneShotDeleter::new(GridfsDeleter::new(
-            self.core.clone(),
-            self.root.clone(),
-        )))
+        let output: oio::OneShotDeleter<GridfsDeleter> = {
+            Ok(oio::OneShotDeleter::new(GridfsDeleter::new(
+                self.core.clone(),
+                self.root.clone(),
+            )))
+        }?;
+
+        Ok(output)
     }
 
     fn list(&self, _ctx: &OperationContext, _path: &str, _args: OpList) -> Result<Self::Lister> {
