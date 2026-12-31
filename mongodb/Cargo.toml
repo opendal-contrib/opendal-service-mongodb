@@ -13,7 +13,10 @@
 # limitations under the License.
 
 [package]
-description = "Community-supported Mongodb service implementation for Apache OpenDAL"
+description = "Independent community MongoDB service implementation for Apache OpenDAL"
+documentation = "https://docs.rs/opendal-service-mongodb"
+keywords = ["opendal", "mongodb", "database", "storage", "kv"]
+categories = ["database"]
 name = "opendal-service-mongodb"
 readme = "README.md"
 

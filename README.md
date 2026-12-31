@@ -2,17 +2,28 @@
 
 [![CI](https://github.com/opendal-contrib/opendal-service-mongodb/actions/workflows/ci.yml/badge.svg)](https://github.com/opendal-contrib/opendal-service-mongodb/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/opendal-contrib/opendal-service-mongodb/blob/main/LICENSE)
+[![crates.io: opendal-service-mongodb](https://img.shields.io/crates/v/opendal-service-mongodb.svg)](https://crates.io/crates/opendal-service-mongodb)
+[![docs.rs: opendal-service-mongodb](https://img.shields.io/docsrs/opendal-service-mongodb)](https://docs.rs/opendal-service-mongodb)
+[![crates.io: opendal-service-gridfs](https://img.shields.io/crates/v/opendal-service-gridfs.svg)](https://crates.io/crates/opendal-service-gridfs)
+[![docs.rs: opendal-service-gridfs](https://img.shields.io/docsrs/opendal-service-gridfs)](https://docs.rs/opendal-service-gridfs)
 
-> **Note:** This project is maintained by the Apache OpenDAL™ PMC as a community-supported out-of-tree component under `opendal-contrib`. It is developed and released independently outside the Apache Software Foundation (ASF) release process. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
+> **Community-maintained:** This project is an independent community project derived from Apache OpenDAL and is developed, maintained, and released independently outside the Apache Software Foundation (ASF). The Apache OpenDAL PMC does not maintain, audit, endorse, provide user support, or handle security/CVE reports for this project. Apache OpenDAL, OpenDAL, and Apache are trademarks of the Apache Software Foundation.
 
-MongoDB and GridFS services for Apache OpenDAL™ (community-supported).
+MongoDB and GridFS services for Apache OpenDAL™, maintained as community crates for `opendal-core`.
 
 ## Crates
 
-| Crate | Path |
-| :--- | :--- |
-| `opendal-service-mongodb` | [`mongodb`](./mongodb) |
-| `opendal-service-gridfs` | [`gridfs`](./gridfs) |
+| Crate | Path | crates.io | Rust API docs |
+| :--- | :--- | :--- | :--- |
+| `opendal-service-mongodb` | [`mongodb`](./mongodb) | [0.60.0](https://crates.io/crates/opendal-service-mongodb/0.60.0) | [docs.rs](https://docs.rs/opendal-service-mongodb/0.60.0) |
+| `opendal-service-gridfs` | [`gridfs`](./gridfs) | [0.60.0](https://crates.io/crates/opendal-service-gridfs/0.60.0) | [docs.rs](https://docs.rs/opendal-service-gridfs/0.60.0) |
+
+## Compatibility
+
+| Crate | Released version | `opendal-core` |
+| :--- | :--- | :--- |
+| `opendal-service-mongodb` | 0.60.0 | 0.60.0 |
+| `opendal-service-gridfs` | 0.60.0 | 0.60.0 |
 
 ## Development
 

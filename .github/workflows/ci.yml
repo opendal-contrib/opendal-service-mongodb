@@ -65,6 +65,46 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --workspace --no-deps
 
+      - name: Check package archives
+        if: matrix.toolchain == 'stable'
+        run: |
+          set -euo pipefail
+          for crate in opendal-service-mongodb opendal-service-gridfs; do
+            cargo package --locked -p "$crate"
+            archive="$(find target/package -maxdepth 1 -name "${crate}-*.crate" -print -quit)"
+            test -n "$archive"
+            python3 - "$archive" <<'PY'
+          import posixpath
+          import sys
+          import tarfile
+
+          archive = sys.argv[1]
+          with tarfile.open(archive, "r:gz") as tar:
+              members = {member.name: member for member in tar.getmembers()}
+          roots = {name.split("/", 1)[0] for name in members}
+          if len(roots) != 1:
+              raise SystemExit(f"{archive}: expected one package root, got {sorted(roots)}")
+          root = roots.pop()
+          for filename in ("LICENSE", "NOTICE"):
+              member = members.get(f"{root}/{filename}")
+              if member is None or not member.isfile():
+                  raise SystemExit(f"{archive}: missing regular {filename}")
+          for member in members.values():
+              if not (member.issym() or member.islnk()):
+                  continue
+              if member.issym():
+                  target = posixpath.normpath(
+                      posixpath.join(posixpath.dirname(member.name), member.linkname)
+                  )
+              else:
+                  target = member.linkname
+              if target not in members:
+                  raise SystemExit(
+                      f"{archive}: dangling symlink {member.name} -> {member.linkname}"
+                  )
+          PY
+          done
+
   behavior:
     name: Live Tests (${{ matrix.service }}, ${{ matrix.auth }})
     runs-on: ubuntu-latest
