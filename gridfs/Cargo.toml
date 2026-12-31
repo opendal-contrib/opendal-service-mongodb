@@ -32,7 +32,7 @@ exclude = ["/.github/"]
 all-features = true
 
 [dependencies]
-asyncband = { version = "0.8.0", features = ["once-cell"] }
+asyncband = { version = "0.9.0", features = ["once-cell"] }
 futures = { version = "0.3", default-features = false }
 mongodb = "3.3.0"
 opendal-core = { version = "0.60.0", default-features = false }
