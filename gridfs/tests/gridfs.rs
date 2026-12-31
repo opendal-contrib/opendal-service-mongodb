@@ -24,9 +24,11 @@ use mongodb::bson::doc;
 use mongodb::bson::oid::ObjectId;
 use mongodb::options::GridFsBucketOptions;
 use opendal_core::EntryMode;
+use opendal_core::Error;
 use opendal_core::ErrorKind;
 use opendal_core::Operator;
 use opendal_core::Result;
+use opendal_core::raw::normalize_root;
 use opendal_service_gridfs::Gridfs;
 
 fn env_or(name: &str, default: &str) -> String {
@@ -58,6 +60,42 @@ fn gridfs_env_config() -> Vec<(String, String)> {
             (key.to_string(), env_or(&env_name, default))
         })
         .collect()
+}
+
+fn config_value(config: &[(String, String)], key: &str) -> Result<String> {
+    config
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.clone())
+        .ok_or_else(|| gridfs_error(format!("missing GridFS test config key {key}")))
+}
+
+fn ensure_gridfs(condition: bool, message: impl Into<String>) -> Result<()> {
+    if condition {
+        Ok(())
+    } else {
+        Err(gridfs_error(message))
+    }
+}
+
+fn gridfs_error(message: impl Into<String>) -> Error {
+    Error::new(ErrorKind::Unexpected, message)
+}
+
+fn gridfs_mongo_error(err: mongodb::error::Error) -> Error {
+    gridfs_error("mongodb test error").set_source(err)
+}
+
+async fn cleanup_gridfs_database(conn: &str, database: &str) -> Result<()> {
+    let client = mongodb::Client::with_uri_str(conn)
+        .await
+        .map_err(gridfs_mongo_error)?;
+    client
+        .database(database)
+        .drop()
+        .await
+        .map_err(gridfs_mongo_error)?;
+    Ok(())
 }
 
 async fn upload_revision(bucket: &mongodb::gridfs::GridFsBucket, filename: &str, data: &[u8]) {
@@ -402,84 +440,178 @@ async fn test_live_stat_reports_directory_marker() -> Result<()> {
     .expect("test timed out")
 }
 
+async fn run_env_configuration_roundtrip(
+    config: Vec<(String, String)>,
+    conn: String,
+    database: String,
+) -> Result<()> {
+    let bucket_name = config_value(&config, "bucket")?;
+    let chunk_size: u32 = config_value(&config, "chunk_size")?
+        .parse()
+        .map_err(|_| gridfs_error("chunk_size must be an unsigned integer"))?;
+    let root = config_value(&config, "root")?;
+
+    for probe in ["/", "a//./b", "/a//./b/"] {
+        let probe_config = config
+            .iter()
+            .cloned()
+            .map(|(key, value)| {
+                if key == "root" {
+                    (key, probe.to_string())
+                } else {
+                    (key, value)
+                }
+            })
+            .collect::<Vec<_>>();
+        let probe_op = Operator::from_iter::<Gridfs>(probe_config)?;
+        ensure_gridfs(
+            probe_op.info().root() == normalize_root(probe),
+            format!("unexpected normalized root for {probe}"),
+        )?;
+    }
+
+    let expected_root = normalize_root(&root);
+    let config = config
+        .into_iter()
+        .map(|(key, value)| {
+            if key == "database" {
+                (key, database.clone())
+            } else {
+                (key, value)
+            }
+        })
+        .collect::<Vec<_>>();
+    let op = Operator::from_iter::<Gridfs>(config)?;
+    ensure_gridfs(
+        op.info().root() == expected_root,
+        format!("unexpected operator root for {root}"),
+    )?;
+    ensure_gridfs(
+        op.info().name() == format!("{database}/{bucket_name}"),
+        "operator name must reflect configured database and bucket",
+    )?;
+
+    let path = format!("env-config-{}.txt", ObjectId::new().to_hex());
+    let payload = b"gridfs-env-config-roundtrip-payload-0123456789";
+    op.write(&path, payload.as_slice()).await?;
+    let meta = op.stat(&path).await?;
+    ensure_gridfs(
+        meta.mode() == EntryMode::FILE,
+        "stat mode must be FILE after write",
+    )?;
+    ensure_gridfs(
+        meta.content_length() == payload.len() as u64,
+        "stat length must match written payload",
+    )?;
+    let stored = op.read(&path).await?.to_bytes();
+    ensure_gridfs(
+        stored.as_ref() == payload.as_slice(),
+        "read must return the written payload",
+    )?;
+
+    let client = mongodb::Client::with_uri_str(&conn)
+        .await
+        .map_err(gridfs_mongo_error)?;
+    let db = client.database(&database);
+    let bucket = db.gridfs_bucket(
+        GridFsBucketOptions::builder()
+            .bucket_name(Some(bucket_name.clone()))
+            .build(),
+    );
+    let expected_filename = format!("{}{}", &expected_root[1..], path);
+    let file = bucket
+        .find_one(doc! { "filename": &expected_filename })
+        .await
+        .map_err(gridfs_mongo_error)?
+        .ok_or_else(|| {
+            gridfs_error("operator write must store GridFS data under the configured root")
+        })?;
+    ensure_gridfs(
+        file.chunk_size_bytes == chunk_size,
+        "GridFS file chunk size must match configured chunk_size",
+    )?;
+    ensure_gridfs(
+        file.length == payload.len() as u64,
+        "GridFS file length must match written payload",
+    )?;
+    let file_id = file.id.clone();
+
+    let chunks = db.collection::<Document>(&format!("{bucket_name}.chunks"));
+    let expected_chunks = (payload.len() as u32).div_ceil(chunk_size);
+    let actual_chunks = chunks
+        .count_documents(doc! { "files_id": &file_id })
+        .await
+        .map_err(gridfs_mongo_error)?;
+    ensure_gridfs(
+        actual_chunks == expected_chunks as u64,
+        format!(
+            "GridFS chunk count must match configured chunk_size: expected {expected_chunks}, found {actual_chunks}"
+        ),
+    )?;
+    for n in 0..expected_chunks {
+        let chunk = chunks
+            .find_one(doc! { "files_id": &file_id, "n": n as i32 })
+            .await
+            .map_err(gridfs_mongo_error)?
+            .ok_or_else(|| gridfs_error(format!("missing GridFS chunk {n}")))?;
+        let data = chunk
+            .get_binary_generic("data")
+            .map_err(|err| gridfs_error("missing GridFS chunk data").set_source(err))?;
+        let expected_len = if n + 1 == expected_chunks {
+            payload.len() - (n as usize * chunk_size as usize)
+        } else {
+            chunk_size as usize
+        };
+        ensure_gridfs(
+            data.len() == expected_len,
+            format!("GridFS chunk {n} must have {expected_len} bytes"),
+        )?;
+    }
+
+    op.delete(&path).await?;
+    match op.stat(&path).await {
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+        Ok(_) => return Err(gridfs_error("stat after delete must return NotFound")),
+    }
+    let files = db.collection::<Document>(&format!("{bucket_name}.files"));
+    let remaining_files = files
+        .count_documents(doc! { "filename": &expected_filename })
+        .await
+        .map_err(gridfs_mongo_error)?;
+    ensure_gridfs(
+        remaining_files == 0,
+        format!("expected no GridFS files after delete, found {remaining_files}"),
+    )?;
+    let remaining_chunks = chunks
+        .count_documents(doc! { "files_id": &file_id })
+        .await
+        .map_err(gridfs_mongo_error)?;
+    ensure_gridfs(
+        remaining_chunks == 0,
+        format!("expected no GridFS chunks after delete, found {remaining_chunks}"),
+    )?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires a running MongoDB server (OPENDAL_GRIDFS_CONNECTION_STRING)"]
 async fn test_live_env_configuration_roundtrip() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let config = gridfs_env_config();
-        let get = |key: &str| {
-            config
-                .iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, value)| value.clone())
-                .unwrap()
-        };
-        let conn = get("connection_string");
-        let database = get("database");
-        let bucket_name = get("bucket");
-        let chunk_size: u32 = get("chunk_size").parse().unwrap();
-        let root = get("root");
+    let config = gridfs_env_config();
+    let conn = config_value(&config, "connection_string")?;
+    let base_database = config_value(&config, "database")?;
+    let database = format!("{base_database}_test_{}", ObjectId::new().to_hex());
 
-        let op = Operator::from_iter::<Gridfs>(config)?;
-        let expected_root = if root == "/" {
-            "/".to_string()
-        } else {
-            format!("/{}/", root.trim_matches('/'))
-        };
-        assert_eq!(op.info().root(), expected_root);
-        assert_eq!(op.info().name(), format!("{database}/{bucket_name}"));
-
-        let path = format!("env-config-{}.txt", ObjectId::new().to_hex());
-        let payload = b"gridfs-env-config-roundtrip-payload";
-        op.write(&path, payload.as_slice()).await?;
-        let meta = op.stat(&path).await?;
-        assert_eq!(meta.mode(), EntryMode::FILE);
-        assert_eq!(meta.content_length(), payload.len() as u64);
-        assert_eq!(
-            op.read(&path).await?.to_bytes().as_ref(),
-            payload.as_slice()
-        );
-
-        let client = mongodb::Client::with_uri_str(&conn).await.unwrap();
-        let db = client.database(&database);
-        let bucket = db.gridfs_bucket(
-            GridFsBucketOptions::builder()
-                .bucket_name(Some(bucket_name.clone()))
-                .build(),
-        );
-        let expected_filename = format!("{}{}", &expected_root[1..], path);
-        let file = bucket
-            .find_one(doc! { "filename": &expected_filename })
-            .await
-            .unwrap()
-            .expect("operator write must store GridFS data under the configured root");
-        assert_eq!(file.chunk_size_bytes, chunk_size);
-        assert_eq!(file.length, payload.len() as u64);
-        let file_id = file.id.clone();
-
-        op.delete(&path).await?;
-        assert_eq!(
-            op.stat(&path).await.unwrap_err().kind(),
-            ErrorKind::NotFound
-        );
-        let files = db.collection::<Document>(&format!("{bucket_name}.files"));
-        let chunks = db.collection::<Document>(&format!("{bucket_name}.chunks"));
-        assert_eq!(
-            files
-                .count_documents(doc! { "filename": &expected_filename })
-                .await
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            chunks
-                .count_documents(doc! { "files_id": &file_id })
-                .await
-                .unwrap(),
-            0
-        );
-        Ok(())
-    })
+    let result = tokio::time::timeout(
+        Duration::from_secs(30),
+        run_env_configuration_roundtrip(config, conn.clone(), database.clone()),
+    )
     .await
-    .expect("test timed out")
+    .unwrap_or_else(|_| Err(gridfs_error("test timed out")));
+    let cleanup = cleanup_gridfs_database(&conn, &database).await;
+    match (result, cleanup) {
+        (Err(err), _) => Err(err),
+        (Ok(()), Err(err)) => Err(err),
+        (Ok(()), Ok(())) => Ok(()),
+    }
 }

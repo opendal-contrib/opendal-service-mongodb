@@ -54,6 +54,12 @@ cargo test -p opendal-service-mongodb --test mongodb -- --ignored
 cargo test -p opendal-service-gridfs --test gridfs -- --ignored
 ```
 
+The live tests create unique disposable databases derived from the configured
+names, including GridFS collections and indexes, and drop them when finished.
+Run them only against a disposable MongoDB server such as the local Compose
+fixture, or with credentials that can create and drop those databases; do not
+point them at a shared database.
+
 ## License
 
 Licensed under the Apache License, Version 2.0. See [LICENSE](https://github.com/opendal-contrib/opendal-service-mongodb/blob/main/LICENSE) and [NOTICE](https://github.com/opendal-contrib/opendal-service-mongodb/blob/main/NOTICE).

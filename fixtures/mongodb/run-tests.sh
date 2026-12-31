@@ -61,7 +61,11 @@ PY
 )"
 project="opendal-mongodb-${service}-${auth}-$$-$(date +%s)"
 run_id="$(date +%s)-$$"
-run_root="/opendal-test-${run_id}/"
+if [[ "$auth" == "basic-auth" ]]; then
+  run_root="/opendal-test-${run_id}/a//./b"
+else
+  run_root="/opendal-test-${run_id}/"
+fi
 
 run_compose() {
   (
@@ -72,11 +76,19 @@ run_compose() {
 
 cleanup() {
   local status=$?
+  local down_output
   trap - EXIT INT TERM HUP
   if [[ $status -ne 0 ]]; then
     run_compose logs --no-color --tail=200 >&2 || true
   fi
-  run_compose down --volumes --remove-orphans --timeout 10 >/dev/null 2>&1 || true
+  if ! down_output="$(run_compose down --volumes --remove-orphans --timeout 10 2>&1)"; then
+    echo "failed to stop Compose project ${project}:" >&2
+    printf '%s\n' "$down_output" >&2
+    run_compose ps >&2 || true
+    if [[ $status -eq 0 ]]; then
+      status=1
+    fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -99,13 +111,21 @@ export OPENDAL_MONGODB_CONNECTION_STRING="$connection_string"
 export OPENDAL_MONGODB_DATABASE=demo
 export OPENDAL_MONGODB_COLLECTION=demo
 export OPENDAL_MONGODB_ROOT="$run_root"
-export OPENDAL_MONGODB_KEY_FIELD=key
-export OPENDAL_MONGODB_VALUE_FIELD=value
+
+if [[ "$auth" == "basic-auth" ]]; then
+  export OPENDAL_MONGODB_KEY_FIELD=record_key
+  export OPENDAL_MONGODB_VALUE_FIELD=payload.data
+  export OPENDAL_GRIDFS_BUCKET=opendal_bucket
+  export OPENDAL_GRIDFS_CHUNK_SIZE=16
+else
+  export OPENDAL_MONGODB_KEY_FIELD=key
+  export OPENDAL_MONGODB_VALUE_FIELD=value
+  export OPENDAL_GRIDFS_BUCKET=fs
+  export OPENDAL_GRIDFS_CHUNK_SIZE=261120
+fi
 
 export OPENDAL_GRIDFS_CONNECTION_STRING="$connection_string"
 export OPENDAL_GRIDFS_DATABASE=opendal
-export OPENDAL_GRIDFS_BUCKET=fs
-export OPENDAL_GRIDFS_CHUNK_SIZE=261120
 export OPENDAL_GRIDFS_ROOT="$run_root"
 
 case "$service" in

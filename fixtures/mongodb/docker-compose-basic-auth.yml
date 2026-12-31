@@ -23,10 +23,16 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: example
+    # Wait for the final authenticated server, not the temporary initdb listener.
     healthcheck:
       test:
         - CMD-SHELL
-        - "mongosh --quiet --host 127.0.0.1 --username \"$$MONGO_INITDB_ROOT_USERNAME\" --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand({ ping: 1 }).ok' | grep -qx 1"
+        - >-
+          mongosh --quiet --host 127.0.0.1
+          --username "$$MONGO_INITDB_ROOT_USERNAME"
+          --password "$$MONGO_INITDB_ROOT_PASSWORD"
+          --authenticationDatabase admin
+          --eval 'if ((db.adminCommand({ getCmdLineOpts: 1 }).parsed.security || {}).authorization !== "enabled") { quit(1) } if (db.adminCommand({ ping: 1 }).ok !== 1) { quit(1) }'
       interval: 2s
       timeout: 5s
       retries: 30
